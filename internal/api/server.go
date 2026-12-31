@@ -790,6 +790,16 @@ func (s *Server) buildRoutes(mux *routeRecorder) {
 	mux.HandleFunc("POST /v1/link/actions/{id}/deny", s.denyAction)
 	mux.HandleFunc("GET /v1/healthz", s.healthz)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
+	// The phone client, served by the daemon itself and same-origin with the
+	// API above. That is what lets it inherit this listener's trust instead of
+	// carrying a second auth system: no token, no CORS, no separate host. It is
+	// absent from tokenRouteAccess, so an in-island token is default-denied, and
+	// absent from roleRouteCaps, whose zero value is capOwner.
+	//
+	// Two patterns because Go's mux does not treat "/app" and "/app/{path...}"
+	// as the same route, and a bare /app is what a human types.
+	mux.HandleFunc("GET /app", s.handleWebClient)
+	mux.HandleFunc("GET /app/{path...}", s.handleWebClient)
 	mux.HandleFunc("PUT /v1/credentials/claude", s.handlePushClaudeCreds)
 	mux.HandleFunc("PUT /v1/credentials/codex", s.handlePushCodexCreds)
 	mux.HandleFunc("GET /v1/credentials/claude", s.handleClaudeCredsStatus)
