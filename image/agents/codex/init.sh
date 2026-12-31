@@ -44,6 +44,49 @@ if ! codex --version >/dev/null 2>&1; then
     fi
 fi
 
+# --- a dead daemon's pid files wedge every later start ----------------------
+#
+# codex runs a background app-server and tracks it with pid files under
+# ~/.codex/app-server-daemon. On start it reads them, concludes a daemon is
+# already up, and waits for a control socket that will never appear:
+#
+#     Error: app server did not become ready on
+#     /home/dejima/.codex/app-server-control/app-server-control.sock
+#
+# A pid file outlives its process whenever the daemon dies without cleaning up
+# — an OOM kill, a full filesystem, a container stopped mid-write. Observed on
+# an island at 92% disk on a VM with no swap: two of codex's databases carried
+# dirty -wal files (the signature of an unclean shutdown) and daemon.pid named
+# a process that no longer existed.
+#
+# Nothing recovers from this, and it is PERMANENT: every later start reads the
+# same file and fails the same way. Reinstalling codex does not help, because
+# the stale file is state, not code. What the operator sees is the agent
+# exiting the instant it launches, forever.
+#
+# So check the PROPERTY, not the provenance: a pid file whose process is gone
+# is stale whatever killed it. This mirrors the config repair below and the
+# binary repair above — the shapes keep recurring because the island is where
+# a process dies and nobody is watching.
+#
+# A LIVE pid is left strictly alone. PIDs are reused, so a stale file can name
+# some unrelated live process; leaving it is the conservative error, because
+# the alternative is deleting the pid file of a daemon that is working.
+clear_stale_app_server_pids() {
+    local dir="$HOME_CODEX/app-server-daemon" f pid
+    [[ -d "$dir" ]] || return 0
+    for f in "$dir/daemon.pid" "$dir/daemon-updater.pid" \
+             "$dir/app-server.pid" "$dir/app-server-updater.pid"; do
+        [[ -f "$f" ]] || continue
+        pid=$(tr -dc '0-9' < "$f" 2>/dev/null | head -c 12)
+        if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$f"
+            echo "dejima: cleared a stale codex app-server pid file ($(basename "$f"))" >&2
+        fi
+    done
+}
+clear_stale_app_server_pids
+
 # --- credentials -----------------------------------------------------------
 #
 # TWO MODES, AND THE HOST CONFIG BELONGS TO ONLY ONE OF THEM.

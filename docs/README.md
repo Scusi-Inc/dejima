@@ -1,6 +1,6 @@
 # The docs, mapped
 
-93 files, grouped by the question you arrived with. Every `.md` under `docs/` is
+94 files, grouped by the question you arrived with. Every `.md` under `docs/` is
 listed here exactly once, and `scripts/docs-index-check.py` fails the build if
 that stops being true or if a link here points at a file that does not exist.
 
@@ -84,6 +84,9 @@ writing a guard.
 
 - [mail-nudge-delivery.md](mail-nudge-delivery.md) — why a mail nudge submits
   unconditionally, and the two attempts to be cleverer that were withdrawn.
+- [agent-crash-loop.md](agent-crash-loop.md) — an agent exiting on launch
+  presents as "connection lost", and the reconnect erases the real error.
+  Reach for the agent's own `doctor` before its logs.
 
 ## "How do agents work here?"
 
