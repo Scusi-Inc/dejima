@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Dejima</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="bar">
+    <span class="title" id="view-title">Needs you</span>
+    <span class="meta" id="view-meta"></span>
+  </header>
+
+  <main id="main">
+    <div class="loading" id="boot">connecting to the daemon…</div>
+  </main>
+
+  <nav class="nav">
+    <a href="#needs"     data-view="needs"><span class="ic">◉</span>Needs you<em id="badge" hidden></em></a>
+    <a href="#fleet"     data-view="fleet"><span class="ic">▤</span>Fleet</a>
+    <a href="#analytics" data-view="analytics"><span class="ic">◍</span>Analytics</a>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>

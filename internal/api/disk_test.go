@@ -40,11 +40,24 @@ func TestIslandDiskUsage(t *testing.T) {
 		t.Errorf("total = %d, want %d", info.Disk.TotalBytes, (5<<20)+(3<<20))
 	}
 
-	// The list endpoint stays cheap — no disk field there.
+	// The list endpoint stays cheap, which used to be spelled "no disk field
+	// there". That protected the right property the wrong way: per-island disk
+	// was then missing from EVERY surface that shows a list — the TUI's island
+	// rows, the phone client's Fleet view — and the operator running out of
+	// storage had the one number they needed nowhere they looked.
+	//
+	// What actually had to stay cheap is the READING. The list now reports
+	// disk from the cache and never refreshes it, so the cost is unchanged and
+	// the figure is present whenever anything else has taken a reading — the
+	// detail call above, or /v1/overview on its own cadence.
+	readings := f.volumeSizeReadings()
 	rr = do(t, h, http.MethodGet, "/v1/islands", "")
 	var list []IslandInfo
 	_ = json.Unmarshal(rr.Body.Bytes(), &list)
-	if len(list) == 1 && list[0].Disk != nil {
-		t.Error("list endpoint populated Disk; should be detail-only")
+	if got := f.volumeSizeReadings(); got != readings {
+		t.Errorf("listing islands took %d volume readings; it must use the cache", got-readings)
+	}
+	if len(list) == 1 && list[0].Disk == nil {
+		t.Error("the cache was warm from the detail call above, so the list should carry disk")
 	}
 }

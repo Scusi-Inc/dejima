@@ -292,6 +292,14 @@ func (s *Server) statsAll(ctx context.Context) map[string]runtime.Stats {
 // volumeSizes returns on-disk size (bytes) per volume name, cached for 30s
 // because `docker system df -v` is slow and disk usage drifts slowly. Returns
 // the last good sample (possibly nil) on error.
+// volumeSizesCached returns the last reading WITHOUT taking one. Callers on a
+// hot path use this; only the slower endpoints should pay for a refresh.
+func (s *Server) volumeSizesCached() map[string]int64 {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	return s.diskData
+}
+
 func (s *Server) volumeSizes(ctx context.Context) map[string]int64 {
 	s.diskMu.Lock()
 	defer s.diskMu.Unlock()
@@ -790,6 +798,16 @@ func (s *Server) buildRoutes(mux *routeRecorder) {
 	mux.HandleFunc("POST /v1/link/actions/{id}/deny", s.denyAction)
 	mux.HandleFunc("GET /v1/healthz", s.healthz)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
+	// The phone client, served by the daemon itself and same-origin with the
+	// API above. That is what lets it inherit this listener's trust instead of
+	// carrying a second auth system: no token, no CORS, no separate host. It is
+	// absent from tokenRouteAccess, so an in-island token is default-denied, and
+	// absent from roleRouteCaps, whose zero value is capOwner.
+	//
+	// Two patterns because Go's mux does not treat "/app" and "/app/{path...}"
+	// as the same route, and a bare /app is what a human types.
+	mux.HandleFunc("GET /app", s.handleWebClient)
+	mux.HandleFunc("GET /app/{path...}", s.handleWebClient)
 	mux.HandleFunc("PUT /v1/credentials/claude", s.handlePushClaudeCreds)
 	mux.HandleFunc("PUT /v1/credentials/codex", s.handlePushCodexCreds)
 	mux.HandleFunc("GET /v1/credentials/claude", s.handleClaudeCredsStatus)
@@ -3703,6 +3721,25 @@ func (s *Server) toInfo(ctx context.Context, p *project.Project) IslandInfo {
 	if p.Identity.IsSet() {
 		info.Identity = &IslandIdentity{Color: p.Identity.Color, Glyph: p.Identity.Glyph}
 	}
+	// Per-island disk, from the cache ONLY — never by taking a reading.
+	//
+	// The island list is the hot path: both clients poll it every few seconds,
+	// and `docker system df -v` takes seconds on a loaded host. /v1/overview
+	// already refreshes this cache on its own cadence, so the list rides along
+	// for free; when nothing has warmed it yet, Disk is simply absent and the
+	// client shows no figure rather than making every list call slow.
+	//
+	// This was found by shipping the phone client first: its Fleet view and
+	// its largest-islands panel both read IslandInfo.Disk, which only the
+	// DETAIL endpoint set — so the one number the operator most wanted was
+	// silently blank on every screen that showed a list.
+	if sizes := s.volumeSizesCached(); sizes != nil {
+		ws, home := sizes[p.WorkspaceVolume()], sizes[p.HomeVolume()]
+		if ws > 0 || home > 0 {
+			info.Disk = &IslandDisk{WorkspaceBytes: ws, HomeBytes: home, TotalBytes: ws + home}
+		}
+	}
+
 	return info
 }
 
