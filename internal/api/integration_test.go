@@ -188,6 +188,8 @@ type fakeRuntime struct {
 	execs            [][]string
 	lastCreate       runtime.CreateRequest
 	lastMemoryUpdate [2]string // {container, memory} from UpdateResources
+	lastCPUUpdate    *string   // cpus from UpdateResources; nil = flag not passed
+	cpuUpdateCalls   int
 	status           runtime.ContainerStatus
 	health           runtime.Health
 	statsByName      map[string]runtime.Stats // returned by StatsAll
@@ -370,11 +372,26 @@ func (f *fakeRuntime) CreateContainer(_ context.Context, req runtime.CreateReque
 	f.mu.Unlock()
 	return "cid", nil
 }
-func (f *fakeRuntime) UpdateResources(_ context.Context, name, memory string) error {
+func (f *fakeRuntime) UpdateResources(_ context.Context, name, memory string, cpus *string) error {
 	f.mu.Lock()
 	f.lastMemoryUpdate = [2]string{name, memory}
+	f.lastCPUUpdate = nil
+	if cpus != nil {
+		v := *cpus
+		f.lastCPUUpdate = &v
+	}
+	f.cpuUpdateCalls++
 	f.mu.Unlock()
 	return nil
+}
+
+// lastCPUs reports the cpus argument of the most recent UpdateResources, and
+// whether the flag was passed at all. nil-vs-"" is the distinction the whole
+// pointer exists for, so a test has to be able to see it.
+func (f *fakeRuntime) lastCPUs() (*string, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastCPUUpdate, f.cpuUpdateCalls
 }
 func (f *fakeRuntime) Exec(_ context.Context, _ string, cmd []string) (string, string, int, error) {
 	f.record(cmd)

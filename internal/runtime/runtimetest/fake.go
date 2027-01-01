@@ -144,10 +144,10 @@ func (f *Fake) CreateContainer(_ context.Context, req runtime.CreateRequest) (st
 	f.lastCreate = req
 	return "cid", nil
 }
-func (f *Fake) UpdateResources(context.Context, string, string) error { return nil }
-func (f *Fake) StopContainer(context.Context, string) error           { return nil }
-func (f *Fake) StartContainer(context.Context, string) error          { return nil }
-func (f *Fake) RemoveContainer(context.Context, string, bool) error   { return nil }
+func (f *Fake) UpdateResources(context.Context, string, string, *string) error { return nil }
+func (f *Fake) StopContainer(context.Context, string) error                    { return nil }
+func (f *Fake) StartContainer(context.Context, string) error                   { return nil }
+func (f *Fake) RemoveContainer(context.Context, string, bool) error            { return nil }
 
 func (f *Fake) Status(context.Context, string) (runtime.ContainerStatus, error) {
 	f.mu.Lock()

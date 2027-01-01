@@ -3236,7 +3236,7 @@ func (m tuiModel) buildMenuFor(row treeRow) (tuiModel, bool) {
 		items = append(items, actionMenuItem{label: "Color & glyph… (visual identity)", open: func(mm tuiModel) (tea.Model, tea.Cmd) {
 			return mm.openIdentityEditor(islandName)
 		}})
-		items = append(items, actionMenuItem{label: "Resources… (memory · OOM priority)", open: func(mm tuiModel) (tea.Model, tea.Cmd) {
+		items = append(items, actionMenuItem{label: "Resources… (memory · CPU · OOM priority)", open: func(mm tuiModel) (tea.Model, tea.Cmd) {
 			return mm.openResourceEditor(islandName)
 		}})
 		items = append(items, actionMenuItem{label: "Grants… (what it can reach)", open: func(mm tuiModel) (tea.Model, tea.Cmd) {
@@ -3512,14 +3512,30 @@ func (m tuiModel) openServerMenu() tuiModel {
 // island's next restart (the daemon flags restart_required).
 type resourceEditor struct {
 	island  string
-	field   int // 0 = memory, 1 = priority
+	field   int // 0 = memory, 1 = CPU, 2 = priority
 	memSel  int
+	cpuSel  int
 	prioSel int
 	busy    bool
 }
 
+// resEditorFields is the row count. Named so the key handler's bounds move
+// with the rows: adding CPU otherwise meant finding three separate literals.
+const resEditorFields = 3
+
 var memPresets = []struct{ label, value string }{
 	{"unlimited", ""}, {"2G", "2G"}, {"4G", "4G"}, {"8G", "8G"}, {"16G", "16G"},
+}
+
+// cpuPresets cap how many cores an island may take. Unlimited is first because
+// it is what every island created so far actually has, so the overlay opens
+// showing the truth rather than a suggestion.
+//
+// A cap does not stop agents working — it bounds how much of the host they
+// take while they do. Seven agents under a 4-core cap all still run; they
+// share four cores instead of saturating the box and killing the Docker VM.
+var cpuPresets = []struct{ label, value string }{
+	{"unlimited", ""}, {"1", "1"}, {"2", "2"}, {"4", "4"}, {"6", "6"}, {"8", "8"},
 }
 
 // prioPresets are ordered most→least protected; values match the api presets
@@ -3562,12 +3578,18 @@ func oomTierLabel(v *int) string {
 }
 
 func (m tuiModel) openResourceEditor(island string) (tea.Model, tea.Cmd) {
-	ed := &resourceEditor{island: island, memSel: 0, prioSel: 1} // unlimited · normal
+	ed := &resourceEditor{island: island, memSel: 0, cpuSel: 0, prioSel: 1} // unlimited · unlimited · normal
 	if m.detail != nil && m.detail.Name == island && m.detail.Resources != nil {
 		r := m.detail.Resources
 		for i, p := range memPresets {
 			if p.value == r.Memory {
 				ed.memSel = i
+				break
+			}
+		}
+		for i, p := range cpuPresets {
+			if p.value == r.CPUs {
+				ed.cpuSel = i
 				break
 			}
 		}
@@ -3589,7 +3611,7 @@ func (m tuiModel) resEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.resEditor = nil
 		return m, nil
 	case "down", "j":
-		if ed.field < 1 {
+		if ed.field < resEditorFields-1 {
 			ed.field++
 		}
 		return m, nil
@@ -3599,22 +3621,29 @@ func (m tuiModel) resEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "left", "h":
-		if ed.field == 0 {
+		switch ed.field {
+		case 0:
 			ed.memSel = (ed.memSel - 1 + len(memPresets)) % len(memPresets)
-		} else {
+		case 1:
+			ed.cpuSel = (ed.cpuSel - 1 + len(cpuPresets)) % len(cpuPresets)
+		default:
 			ed.prioSel = (ed.prioSel - 1 + len(prioPresets)) % len(prioPresets)
 		}
 		return m, nil
 	case "right", "l", " ":
-		if ed.field == 0 {
+		switch ed.field {
+		case 0:
 			ed.memSel = (ed.memSel + 1) % len(memPresets)
-		} else {
+		case 1:
+			ed.cpuSel = (ed.cpuSel + 1) % len(cpuPresets)
+		default:
 			ed.prioSel = (ed.prioSel + 1) % len(prioPresets)
 		}
 		return m, nil
 	case "enter":
 		ed.busy = true
-		return m, m.applyResourcesCmd(ed.island, memPresets[ed.memSel].value, prioPresets[ed.prioSel].value)
+		return m, m.applyResourcesCmd(ed.island,
+			memPresets[ed.memSel].value, cpuPresets[ed.cpuSel].value, prioPresets[ed.prioSel].value)
 	}
 	return m, nil
 }
@@ -3625,12 +3654,13 @@ type resourcesUpdatedMsg struct {
 	restartRequired bool
 }
 
-func (m tuiModel) applyResourcesCmd(island, mem string, prio int) tea.Cmd {
+func (m tuiModel) applyResourcesCmd(island, mem, cpus string, prio int) tea.Cmd {
 	c := m.client
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		resp, err := c.UpdateIslandResources(ctx, island, api.UpdateResourcesRequest{Memory: &mem, OOMPriority: &prio})
+		resp, err := c.UpdateIslandResources(ctx, island,
+			api.UpdateResourcesRequest{Memory: &mem, CPUs: &cpus, OOMPriority: &prio})
 		return resourcesUpdatedMsg{island: island, err: err, restartRequired: resp != nil && resp.RestartRequired}
 	}
 }
@@ -3640,8 +3670,9 @@ func (m tuiModel) renderResourceEditor() string {
 	var b strings.Builder
 	b.WriteString(styleHeader.Render("Resources — " + ed.island))
 	b.WriteString("\n\n")
-	rows := [2]struct{ label, val string }{
+	rows := [resEditorFields]struct{ label, val string }{
 		{"Memory limit", memPresets[ed.memSel].label},
+		{"CPU limit", cpuPresets[ed.cpuSel].label},
 		{"OOM priority", prioPresets[ed.prioSel].label},
 	}
 	for i, r := range rows {
@@ -3660,7 +3691,7 @@ func (m tuiModel) renderResourceEditor() string {
 	}
 	b.WriteString(styleMuted.Render("↑/↓ field · ←/→ change · ⏎ apply · esc cancel"))
 	b.WriteString("\n")
-	b.WriteString(styleMuted.Render("memory applies live; OOM priority on next restart"))
+	b.WriteString(styleMuted.Render("memory + CPU apply live; OOM priority on next restart"))
 	return b.String()
 }
 

@@ -2605,6 +2605,7 @@ components:
       description: Pointer-style — omit a field to leave it unchanged.
       properties:
         memory: { type: [string, "null"], description: "e.g. 4g; \"\" = unlimited; omit = unchanged" }
+        cpus: { type: [string, "null"], description: "cores, e.g. 2 or 0.5; \"\" = uncapped; omit = unchanged. Applied live via docker update." }
         oom_priority: { type: [integer, "null"] }
     UpdateResourcesResponse:
       type: object
