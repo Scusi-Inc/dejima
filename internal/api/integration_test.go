@@ -182,6 +182,7 @@ func TestGitHubReposHandler(t *testing.T) {
 // the daemon issues and the last CreateContainer request, so a test can assert
 // the multi-agent orchestration without a real container engine.
 type fakeRuntime struct {
+	volumeSizeCalls  int // readings taken; guarded by mu
 	vops             []volumeOp
 	copyVolumeErr    error
 	mu               sync.Mutex
@@ -317,7 +318,17 @@ func (f *fakeRuntime) StatsAll(context.Context) (map[string]runtime.Stats, error
 func (f *fakeRuntime) VolumeSizes(context.Context) (map[string]int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.volumeSizeCalls++
 	return f.volumeSizes, nil
+}
+
+// volumeSizeReadings counts how many `docker system df -v` equivalents were
+// taken. The count is the point: that call is slow, and a test needs to prove
+// a hot path did NOT take one.
+func (f *fakeRuntime) volumeSizeReadings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.volumeSizeCalls
 }
 
 // ContainerMounts answers from the last create, so the fake container agrees
