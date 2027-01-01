@@ -110,10 +110,17 @@ type Runtime interface {
 	CreateContainer(ctx context.Context, req CreateRequest) (string, error)
 
 	// UpdateResources applies resource changes to a running container without
-	// recreating it. Currently the memory limit ("" = leave unchanged), which
-	// `docker update` supports live. (OOM-score-adj has no live update — it's
-	// set at create, so a priority change needs a recreate.)
-	UpdateResources(ctx context.Context, name, memory string) error
+	// recreating it. memory is "" to leave unchanged.
+	//
+	// cpus is a POINTER because "leave it alone" and "remove the cap" are
+	// different instructions and one empty string cannot say both. nil skips
+	// the flag; "" means unlimited. Without that distinction an operator who
+	// capped an island at 2 cores could never get back to uncapped without
+	// recreating the container.
+	//
+	// (OOM-score-adj has no live update — it's set at create, so a priority
+	// change needs a recreate.)
+	UpdateResources(ctx context.Context, name, memory string, cpus *string) error
 
 	// StopContainer gracefully stops a running container.
 	StopContainer(ctx context.Context, name string) error

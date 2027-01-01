@@ -695,7 +695,19 @@ type Resources struct {
 // fields distinguish "leave unchanged" (nil) from an explicit value (incl. ""
 // for Memory → unlimited).
 type UpdateResourcesRequest struct {
-	Memory      *string `json:"memory,omitempty"`
+	Memory *string `json:"memory,omitempty"`
+	// CPUs caps how much processor an island may take, in cores ("2", "0.5").
+	// "" removes the cap.
+	//
+	// It was settable only at create (`dejima new --cpus`) and defaulted to
+	// unlimited, so an island that already existed could take the whole host.
+	// A seven-agent island reached 410% — four cores — and took the Docker VM
+	// down with it, and there was no supported way to bound it afterwards.
+	//
+	// A cap does not stop agents working. It bounds how much of the host they
+	// take while they do: seven agents under a four-core cap all still run,
+	// sharing four cores instead of saturating the box.
+	CPUs        *string `json:"cpus,omitempty"`
 	OOMPriority *int    `json:"oom_priority,omitempty"`
 }
 

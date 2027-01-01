@@ -468,11 +468,22 @@ func (d *Docker) CreateContainer(ctx context.Context, req CreateRequest) (string
 // UpdateResources applies a live memory-limit change via `docker update`. Empty
 // memory is a no-op (nothing to change). oom-score-adj has no live equivalent —
 // callers recreate the container to apply a priority change.
-func (d *Docker) UpdateResources(ctx context.Context, name, memory string) error {
-	if memory == "" {
-		return nil
+func (d *Docker) UpdateResources(ctx context.Context, name, memory string, cpus *string) error {
+	args := []string{"update"}
+	if memory != "" {
+		args = append(args, "--memory", memory)
 	}
-	_, err := d.runOK(ctx, "update", "--memory", memory, name)
+	if cpus != nil {
+		v := strings.TrimSpace(*cpus)
+		if v == "" {
+			v = "0" // docker's spelling of "no quota"
+		}
+		args = append(args, "--cpus", v)
+	}
+	if len(args) == 1 {
+		return nil // nothing asked for
+	}
+	_, err := d.runOK(ctx, append(args, name)...)
 	return err
 }
 

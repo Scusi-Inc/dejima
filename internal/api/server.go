@@ -1797,10 +1797,28 @@ func (s *Server) updateIslandResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	memChanged, prioChanged := false, false
+	memChanged, cpuChanged, prioChanged := false, false, false
 	if req.Memory != nil && *req.Memory != p.Resources.Memory {
 		p.Resources.Memory = strings.TrimSpace(*req.Memory) // "" → unlimited
 		memChanged = true
+	}
+	if req.CPUs != nil {
+		want := strings.TrimSpace(*req.CPUs)
+		// Validated here rather than handed to docker. An unparseable value
+		// comes back from `docker update` as an opaque CLI error attributed to
+		// the island, and the operator has no way to see it was their typo.
+		if want != "" {
+			n, convErr := strconv.ParseFloat(want, 64)
+			if convErr != nil || n <= 0 {
+				writeError(w, http.StatusBadRequest, fmt.Errorf(
+					"cpus %q is not a positive number of cores (e.g. \"2\", \"0.5\", or \"\" for unlimited)", want))
+				return
+			}
+		}
+		if want != p.Resources.CPUs {
+			p.Resources.CPUs = want
+			cpuChanged = true
+		}
 	}
 	if req.OOMPriority != nil && (p.Resources.OOMPriority == nil || *req.OOMPriority != *p.Resources.OOMPriority) {
 		v := *req.OOMPriority
@@ -1813,9 +1831,20 @@ func (s *Server) updateIslandResources(w http.ResponseWriter, r *http.Request) {
 	}
 	// Apply the memory limit live (no-op if the container isn't running or memory
 	// didn't change). OOM priority can't be changed live — it needs a recreate.
-	if memChanged {
-		if err := s.rt.UpdateResources(r.Context(), p.ContainerName(), p.Resources.Memory); err != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Errorf("apply memory limit: %w", err))
+	if memChanged || cpuChanged {
+		mem := ""
+		if memChanged {
+			mem = p.Resources.Memory
+		}
+		// Passed as a pointer so "unchanged" and "now unlimited" stay
+		// distinguishable all the way to the docker flag.
+		var cpus *string
+		if cpuChanged {
+			v := p.Resources.CPUs
+			cpus = &v
+		}
+		if err := s.rt.UpdateResources(r.Context(), p.ContainerName(), mem, cpus); err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("apply resource limits: %w", err))
 			return
 		}
 	}
